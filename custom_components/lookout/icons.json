@@ -1,0 +1,6 @@
+{
+  "services": {
+    "show_camera": { "service": "mdi:cctv" },
+    "close_popup": { "service": "mdi:close-box-outline" }
+  }
+}

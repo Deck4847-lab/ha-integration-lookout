@@ -1,0 +1,5 @@
+# Local test environment
+.venv/
+dev/config/
+__pycache__/
+*.pyc

@@ -1,0 +1,89 @@
+# Lookout
+
+A Home Assistant custom integration that shows camera popups on TVs: the doorbell camera appears in
+a corner of the screen, over whatever is on, when Home Assistant says so. Screens are Android TVs and
+boxes running the [Streamline launcher](https://github.com/Deck4847-lab/streamline-launcher-tv).
+
+- **Pairing like Bluetooth:** the screen shows a code and appears in Home Assistant under
+  **Discovered**; you confirm the code. No passwords or tokens are typed on the TV.
+- **Instant:** each screen keeps one HTTPS connection open to Home Assistant, which pushes popups
+  down it. Screens need no open port.
+- **Limited keys:** a screen's key can only receive popups and fetch the cameras it was sent (plus
+  the one camera you allow it to show on request). It can't read or control anything else.
+- **On request:** a screen can show its chosen camera whenever someone asks, e.g. with a remote
+  button.
+
+## Install
+
+Copy `custom_components/lookout` into your Home Assistant's `config/custom_components/`, restart
+Home Assistant, then **Settings → Devices & services → Add integration → Lookout**.
+
+Tested with Home Assistant 2026.12.
+
+## Pair a screen
+
+On the TV, in the Streamline launcher: **Customise → Lookout**, enter Home Assistant's address (as
+you open it in a browser). The TV shows a code. In Home Assistant, the TV appears under
+**Discovered**: open it, check the code matches, and submit. The TV becomes a device with a
+**Connected** sensor.
+
+Each screen's settings (the cog on its entry):
+- **Camera to show on request**: what a remote button or tile on the screen shows. Empty = off.
+- **Popup duration**: used when an action doesn't set one.
+
+Pairing the same screen again (e.g. after reinstalling the launcher) gives it a new key and keeps the
+same device. Deleting the screen's entry cuts it off at once.
+
+## Actions
+
+### `lookout.show_camera`
+
+| Field | |
+|---|---|
+| `camera` | Camera entity to show (required) |
+| `screens` | Lookout devices; empty = every screen |
+| `title` | Caption; empty = the camera's name |
+| `seconds` | 5–600; empty = each screen's setting |
+| `pause` | Pause what's playing on the screen (apps, not HDMI) |
+
+Returns which screens showed it and which were offline:
+
+```yaml
+action: lookout.show_camera
+data:
+  camera: camera.reolink_doorbell_fluent
+  title: Doorbell
+  pause: true
+```
+
+### `lookout.close_popup`
+
+`screens` (optional). Closes the popup.
+
+## How screens talk to it
+
+All under `/api/lookout`, through the same address as the Home Assistant UI (reverse proxies work;
+event streams send `X-Accel-Buffering: no`).
+
+| Request | |
+|---|---|
+| `POST /join` `{"screen_id", "name", "model"}` | Starts pairing. Returns `request`, `secret`, `code`, `expires` (s). Rate-limited per address. |
+| `GET /join/{request}` + `X-Lookout-Join: <secret>` | `pending`, then once confirmed `{"status": "approved", "key"}` (collectable once); `404` if unknown or expired |
+| `GET /events` + `X-Lookout-Key` | Server-sent events, one JSON object per `data:` line: `hello` (`name`, `camera`, `seconds`), `popup` (`popup`, `camera`, `title`, `seconds`, `pause`), `close`, `bye` (reconnect). `: ping` comments every 20 s. |
+| `GET /camera/{entity_id}` + key | One picture |
+| `GET /camera/{entity_id}/stream` + key | Multipart JPEG, about 2 pictures a second, each part with `Content-Length` |
+
+`401` = the key is unknown (screen removed or re-paired: pair again). `403` = not a camera this
+screen was sent. `429` = too many wrong keys or pairing requests from that address; wait.
+
+## Development
+
+`dev/run.sh` starts a throwaway Home Assistant on `http://127.0.0.1:8124` with Lookout and two fake
+cameras (state in `dev/config/`, wiped each start). `dev/smoke_test.py` then plays a TV against it:
+pairing, popups, pictures, settings, re-pairing, removal and the limits.
+
+```
+python3.14 -m venv .venv && .venv/bin/pip install homeassistant==2026.12.1
+./dev/run.sh &
+.venv/bin/python dev/smoke_test.py
+```

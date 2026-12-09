@@ -1,0 +1,34 @@
+show_camera:
+  fields:
+    camera:
+      required: true
+      selector:
+        entity:
+          domain: camera
+    screens:
+      selector:
+        device:
+          integration: lookout
+          multiple: true
+    title:
+      example: "Doorbell"
+      selector:
+        text:
+    seconds:
+      selector:
+        number:
+          min: 5
+          max: 600
+          step: 5
+          unit_of_measurement: s
+    pause:
+      default: false
+      selector:
+        boolean:
+close_popup:
+  fields:
+    screens:
+      selector:
+        device:
+          integration: lookout
+          multiple: true

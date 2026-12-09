@@ -1,0 +1,19 @@
+# Throwaway Home Assistant for testing Lookout (dev/run.sh copies this into dev/config/).
+homeassistant:
+  name: Lookout test
+  time_zone: Europe/Dublin
+  unit_system: metric
+  country: IE
+http:
+  server_host: 127.0.0.1
+  server_port: 8124
+api:
+config:
+onboarding:
+camera:
+  - platform: lookout_testcam
+logger:
+  default: warning
+  logs:
+    custom_components.lookout: debug
+    homeassistant.setup: info

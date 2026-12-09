@@ -1,0 +1,89 @@
+{
+  "config": {
+    "flow_title": "{name}",
+    "step": {
+      "user": {
+        "title": "Set up Lookout",
+        "description": "Lookout shows camera popups on your TVs.\n\nAfter this, pair each screen from the screen itself: in the Streamline launcher, open **Customise → Lookout** and enter this Home Assistant's address. The screen then appears under **Discovered** for you to confirm."
+      },
+      "confirm": {
+        "title": "Pair {name}?",
+        "description": "**{name}** ({model}, at {remote}) wants to show Lookout popups.\n\nPair it only if the screen is showing the code **{code}**.\n\nOnce paired, it can receive popups and view the cameras you send it. It can't read or control anything else in Home Assistant."
+      }
+    },
+    "abort": {
+      "already_configured": "Lookout is already set up. Screens are added from the screen itself.",
+      "expired": "This pairing request has ended. Start pairing again on the screen.",
+      "ignored": "This screen was ignored. Remove it from the ignored list to pair it.",
+      "repaired": "The screen has been paired again with a new key."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Screen settings",
+        "data": {
+          "camera": "Camera to show on request",
+          "seconds": "Popup duration"
+        },
+        "data_description": {
+          "camera": "What the screen shows when someone asks for it, e.g. with a remote button. Leave empty to turn that off.",
+          "seconds": "Used when the action doesn't set a duration."
+        }
+      }
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "connected": {
+        "name": "Connected"
+      }
+    }
+  },
+  "exceptions": {
+    "no_camera": {
+      "message": "There is no camera called {camera}."
+    },
+    "not_a_screen": {
+      "message": "Device {device} isn't a Lookout screen."
+    }
+  },
+  "services": {
+    "show_camera": {
+      "name": "Show camera popup",
+      "description": "Shows a camera in a popup on Lookout screens that are switched on.",
+      "fields": {
+        "camera": {
+          "name": "Camera",
+          "description": "The camera to show."
+        },
+        "screens": {
+          "name": "Screens",
+          "description": "Where to show it. Leave empty for every screen."
+        },
+        "title": {
+          "name": "Caption",
+          "description": "Text under the picture. Leave empty to use the camera's name."
+        },
+        "seconds": {
+          "name": "Duration",
+          "description": "How long the popup stays. Leave empty to use each screen's setting."
+        },
+        "pause": {
+          "name": "Pause playback",
+          "description": "Pause what's playing on the screen (apps, not HDMI). Each screen can turn this off in its own settings."
+        }
+      }
+    },
+    "close_popup": {
+      "name": "Close popup",
+      "description": "Closes the camera popup on Lookout screens.",
+      "fields": {
+        "screens": {
+          "name": "Screens",
+          "description": "Which screens. Leave empty for every screen."
+        }
+      }
+    }
+  }
+}
