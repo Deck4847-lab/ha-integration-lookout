@@ -1,3 +1,5 @@
+<img src="custom_components/lookout/brand/icon.png" alt="" width="96" align="right">
+
 # Lookout
 
 > [!WARNING]
