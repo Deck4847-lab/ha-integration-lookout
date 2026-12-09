@@ -85,8 +85,9 @@ async def main() -> None:
         # Button press.
         await press("ring")
         e = await popup()
-        check(e is not None and e["title"] == "Doorbell" and e["pause"] is True and e["camera"] == "camera.front_door",
-              f"Button press: popup 'Doorbell' that pauses playback ({e and e['title']})")
+        check(e is not None and e["title"] == "Doorbell" and e["pause"] is True and e["camera"] == "camera.front_door"
+              and "snooze" not in e,
+              f"Button press: popup 'Doorbell' that pauses playback, can't be snoozed ({e and e['title']})")
         check((await timer())["state"] == "active", "After a button press, person popups wait the gap")
         await press("person")
         check(await popup(3) is None, "Person detection straight after a button press: no popup (caption kept)")
@@ -137,6 +138,19 @@ async def main() -> None:
         await press("person")
         e = await popup()
         check(e is not None and e["title"] == "Someone at the door", "After the pause: person popups again")
+
+        # Back held on a person popup snoozes person popups (the screen asks Lookout).
+        check(e is not None and e.get("snooze") == "1 min", f"A person popup offers a snooze ({e and e.get('snooze')})")
+        async with s.post(f"{BASE}/api/lookout/snooze/{e['popup']}", headers={"X-Lookout-Key": key}) as r:
+            answer = await r.json()
+        t = await timer()
+        check(answer.get("snoozed") == "1 min" and t["state"] == "active"
+              and t["attributes"].get("duration") == "0:01:00",
+              f"Holding Back snoozes: pause timer running ({answer}, {t['attributes'].get('duration')})")
+        await press("person")
+        check(await popup(3) is None, "…and no person popups while snoozed")
+        await press("ring")
+        check(await popup() is not None, "…button presses still shown")
 
         # Starting the pause by hand (e.g. before working outside the door).
         await service("timer", "start", {"entity_id": "timer.doorbell_person_pause", "duration": "00:30:00"})

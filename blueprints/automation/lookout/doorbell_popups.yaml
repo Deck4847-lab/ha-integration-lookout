@@ -9,8 +9,9 @@ blueprint:
     **Button presses always show** and can pause what's playing.
     **Person detection** never pauses anything, shows at most once every few minutes, and after too
     many in a short time (someone working outside the door) pauses itself for a while; the last
-    popup before the pause says so. Start the pause timer yourself to silence person popups in
-    advance, or cancel it to resume early.
+    popup before the pause says so. **Hold Back** on a person popup (Streamline 3.17) to snooze
+    person popups for the same time. Start the pause timer yourself to silence them in advance, or
+    cancel it to resume early.
 
 
     Needs two helpers (Settings → Devices & services → Helpers → Create helper): a **Counter**
@@ -124,7 +125,7 @@ blueprint:
                 - domain: counter
         pause_timer:
           name: Timer helper
-          description: Runs while person popups are held back. Start it yourself to pause them.
+          description: Runs while person popups are held back. Start it yourself, or hold Back on a person popup, to pause them.
           selector:
             entity:
               filter:
@@ -229,6 +230,9 @@ actions:
                   camera: "{{ camera }}"
                   screens: "{{ screens }}"
                   title: "{{ person_title }}"
+                  # Holding Back on it starts the pause now (button presses still show).
+                  snooze_timer: "{{ pause_timer }}"
+                  snooze_minutes: "{{ pause_minutes }}"
               - if:
                   - condition: template
                     value_template: "{{ gap_minutes > 0 }}"

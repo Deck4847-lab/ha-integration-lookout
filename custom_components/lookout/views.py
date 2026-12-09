@@ -1,8 +1,9 @@
 """Lookout's web endpoints, used by screens.
 
 None of these take a Home Assistant login: a screen proves itself with its own Lookout key, which
-only lets it receive popups and fetch the cameras it was sent (or its own on-request cameras). The
-pairing endpoints take nothing, but only create a card in Home Assistant that a person confirms.
+only lets it receive popups and fetch the cameras it was sent (or its own on-request cameras),
+switch those cameras' own lights, and start the snooze timer a popup was sent with. The pairing
+endpoints take nothing, but only create a card in Home Assistant that a person confirms.
 """
 
 from __future__ import annotations
@@ -38,6 +39,8 @@ from .const import (
     URL_EVENTS,
     URL_JOIN,
     URL_JOIN_STATUS,
+    URL_LIGHT,
+    URL_SNOOZE,
 )
 from .hub import LookoutHub, Screen
 from .live import LiveFeed
@@ -179,7 +182,13 @@ class EventsView(_ScreenView):
             cameras = []
             for entity_id in screen.cameras:
                 state = hass.states.get(entity_id)
-                cameras.append({"id": entity_id, "name": state.name if state else entity_id})
+                cameras.append(
+                    {
+                        "id": entity_id,
+                        "name": state.name if state else entity_id,
+                        "light": hub.light_for(entity_id) is not None,
+                    }
+                )
             await _send(
                 response,
                 {"type": "hello", "name": screen.name, "cameras": cameras, "seconds": screen.seconds},
@@ -256,6 +265,13 @@ class CameraStreamView(_ScreenView):
         )
         await response.prepare(request)
         end = time.monotonic() + STREAM_MAX
+        # A screen showing several cameras at once (a grid) may ask for fewer pictures a second.
+        try:
+            max_fps = int(request.query.get("max_fps", "0"))
+        except ValueError:
+            max_fps = 0
+        min_gap = 1 / max_fps if 0 < max_fps <= 30 else 0.0
+        sent_at = 0.0
 
         def allowed() -> bool:
             # Stops when the screen disconnects, is removed, or may no longer view the camera.
@@ -278,6 +294,7 @@ class CameraStreamView(_ScreenView):
                 await asyncio.sleep(max(0.0, FRAME_INTERVAL - (time.monotonic() - started)))
 
         feed: LiveFeed | None = await hub.live.get(entity_id)
+        hub.stream_opened(screen)
         try:
             while allowed():
                 if feed is None:
@@ -303,6 +320,10 @@ class CameraStreamView(_ScreenView):
                                 )
                         if got is not None:
                             last, jpeg = got
+                            now = time.monotonic()
+                            if min_gap and now - sent_at < min_gap * 0.9:
+                                continue  # fewer pictures a second asked for: skip this one
+                            sent_at = now
                             await _write_part(response, "image/jpeg", jpeg)
                         elif feed.running and not feed.failed:
                             if last:
@@ -316,7 +337,51 @@ class CameraStreamView(_ScreenView):
                 feed = await hub.live.get(entity_id) if feed.gave_pictures else None
         except ConnectionResetError:
             pass
+        finally:
+            hub.stream_closed(screen)
         return response
+
+
+class LightView(_ScreenView):
+    """Switches a camera's own light (OK held on the screen). Answers whether it's now on."""
+
+    url = URL_LIGHT
+    name = "api:lookout:light"
+
+    async def post(self, request: web.Request, entity_id: str) -> web.Response:
+        screen = self._authorize(request, "a camera light")
+        if isinstance(screen, web.Response):
+            return screen
+        if not CAMERA_ID.match(entity_id) or not screen.may_view(entity_id):
+            return self.json_message("Not a camera this screen was sent", HTTPStatus.FORBIDDEN)
+        try:
+            on = await _hub(request.app[KEY_HASS]).toggle_light(screen, entity_id)
+        except HomeAssistantError as err:
+            return self.json_message(f"Couldn't switch the light: {err}", HTTPStatus.BAD_GATEWAY)
+        if on is None:
+            return self.json_message("This camera has no light", HTTPStatus.NOT_FOUND)
+        return self.json({"on": on})
+
+
+class SnoozeView(_ScreenView):
+    """Back held on a popup that was sent with a snooze timer: starts that timer."""
+
+    url = URL_SNOOZE
+    name = "api:lookout:snooze"
+
+    async def post(self, request: web.Request, popup: str) -> web.Response:
+        screen = self._authorize(request, "a snooze")
+        if isinstance(screen, web.Response):
+            return screen
+        try:
+            text = await _hub(request.app[KEY_HASS]).snooze(screen, int(popup))
+        except ValueError:
+            text = None
+        except HomeAssistantError as err:
+            return self.json_message(f"Couldn't snooze: {err}", HTTPStatus.BAD_GATEWAY)
+        if text is None:
+            return self.json_message("That popup can't be snoozed", HTTPStatus.NOT_FOUND)
+        return self.json({"snoozed": text})
 
 
 async def _write_part(response: web.StreamResponse, content_type: str, body: bytes) -> None:
@@ -327,4 +392,4 @@ async def _write_part(response: web.StreamResponse, content_type: str, body: byt
     await response.write(head + body + b"\r\n")
 
 
-VIEWS = (JoinView, JoinStatusView, EventsView, CameraView, CameraStreamView)
+VIEWS = (JoinView, JoinStatusView, EventsView, CameraView, CameraStreamView, LightView, SnoozeView)

@@ -196,7 +196,8 @@ async def main() -> None:
         popup = await sse.next()
         ms = (time.monotonic() - t0) * 1000
         check(popup.get("type") == "popup" and popup.get("camera") == "camera.front_door"
-              and popup.get("title") == "Doorbell" and popup.get("pause") is True and popup.get("seconds") == 30,
+              and popup.get("title") == "Doorbell" and popup.get("pause") is True and popup.get("seconds") == 30
+              and popup.get("light") is True and "snooze" not in popup,
               f"Popup pushed to the screen in {ms:.0f} ms")
         check(resp.get("service_response", resp).get("shown_on") == ["Living-room TV"], "Action reports where it was shown")
 
@@ -207,11 +208,11 @@ async def main() -> None:
             first, _, _, fps, _ = await watch(cam, count, timeout)
             return first, fps
 
-        async def watch(cam: str, live: int, timeout: float = 15) -> tuple[float, float, int, float, float]:
+        async def watch(cam: str, live: int, timeout: float = 15, query: str = "") -> tuple[float, float, int, float, float]:
             """Reads a stream until `live` live (800-wide) pictures came. Returns seconds to the first
             picture, seconds to the first live one, stills before it, live pictures a second, and
             the longest gap between stills (or with snapshot-only cameras, all pictures count)."""
-            async with s.get(f"{BASE}/api/lookout/camera/{cam}/stream", headers=K) as r:
+            async with s.get(f"{BASE}/api/lookout/camera/{cam}/stream{query}", headers=K) as r:
                 t0 = time.monotonic()
                 first = first_live = -1.0
                 stills, n, gap, last_still = 0, 0, 0.0, t0
@@ -270,9 +271,58 @@ async def main() -> None:
               "A camera dropping its video is logged (without its login)")
         check(took < 25, f"…and the popup gets live video back by itself (100 live pictures in {took:.0f} s)")
 
+        # A grid of cameras on the screen may ask for fewer pictures a second.
+        _, _, _, fps, _ = await watch("camera.front_door", 15, query="?max_fps=5")
+        check(4.3 <= fps <= 5.7, f"A stream can ask for fewer pictures a second ({fps:.1f}, asked for 5)")
+
+        # The camera's light: OK held on the screen switches it. Lookout turns a light it switched
+        # on off a few seconds after the screen closes its last camera (not when it flips away and back).
+        async def hold_stream(cam: str, seconds: float) -> None:
+            async with s.get(f"{BASE}/api/lookout/camera/{cam}/stream", headers=K) as r:
+                end = time.monotonic() + seconds
+                while time.monotonic() < end:
+                    await asyncio.wait_for(r.content.read(65536), 5)
+
+        async def light(cam: str) -> tuple[int, dict]:
+            async with s.post(f"{BASE}/api/lookout/camera/{cam}/light", headers=K) as r:
+                return r.status, await r.json()
+
+        FLOOD, LED = "light.front_door_floodlight", "light.front_door_status_led"
+        viewing = asyncio.create_task(hold_stream("camera.front_door", 4))
+        await asyncio.sleep(0.5)
+        st, j = await light("camera.front_door")
+        check(st == 200 and j == {"on": True} and await state(FLOOD) == "on" and await state(LED) == "off",
+              "Holding OK turns the camera's floodlight on (not its status LED)")
+        st, j = await light("camera.front_door")
+        check(j == {"on": False} and await state(FLOOD) == "off", "…and holding it again turns it off")
+        await light("camera.front_door")
+        await viewing
+        await asyncio.sleep(2)
+        viewing = asyncio.create_task(hold_stream("camera.front_door", 7))  # flipped back
+        await asyncio.sleep(5)
+        check(await state(FLOOD) == "on", "Flipping away and back keeps the light on")
+        await viewing
+        t_closed = time.monotonic()
+        while await state(FLOOD) == "on" and time.monotonic() - t_closed < 10:
+            await asyncio.sleep(0.25)
+        off_after = time.monotonic() - t_closed
+        check(await state(FLOOD) == "off" and 4 <= off_after <= 7,
+              f"The light turns off once the screen closes its cameras ({off_after:.1f} s after)")
+        async with s.post(f"{BASE}/api/services/light/turn_on", json={"entity_id": FLOOD}, headers=H) as r:
+            pass
+        await hold_stream("camera.front_door", 1)
+        await asyncio.sleep(7)
+        check(await state(FLOOD) == "on", "A light switched on elsewhere (an automation) is left alone")
+        async with s.post(f"{BASE}/api/services/light/turn_off", json={"entity_id": FLOOD}, headers=H) as r:
+            pass
+
         # 6. Things a screen must not be able to do.
         async with s.get(f"{BASE}/api/lookout/camera/camera.garden", headers=K) as r:
             check(r.status == 403, "A camera it wasn't sent is refused")
+        async with s.post(f"{BASE}/api/lookout/camera/camera.garden/light", headers=K) as r:
+            check(r.status == 403, "…and so is its light")
+        async with s.post(f"{BASE}/api/lookout/snooze/{popup['popup']}", headers=K) as r:
+            check(r.status == 404, "A popup sent without a snooze timer can't start one")
         async with s.get(f"{BASE}/api/lookout/camera/camera.front_door", headers={"X-Lookout-Key": "nope"}) as r:
             check(r.status == 401, "A wrong key is refused")
         async with s.get(f"{BASE}/api/states", headers={"Authorization": f"Bearer {key}"}) as r:
@@ -295,12 +345,14 @@ async def main() -> None:
         sse = Sse(s, key)
         await sse.open()
         hello = await sse.next()
-        check(hello.get("cameras") == [{"id": "camera.garden", "name": "Garden"},
-                                       {"id": "camera.front_door", "name": "Front door"}]
-              and hello.get("seconds") == 20, "Reconnected screen gets its cameras, in order, with names")
+        check(hello.get("cameras") == [{"id": "camera.garden", "name": "Garden", "light": False},
+                                       {"id": "camera.front_door", "name": "Front door", "light": True}]
+              and hello.get("seconds") == 20, "Reconnected screen gets its cameras, in order, with names and lights")
         for cam in ("camera.garden", "camera.front_door"):
             async with s.get(f"{BASE}/api/lookout/camera/{cam}", headers=K) as r:
                 check(r.status == 200, f"Screen may now show {cam} on request")
+        st, _ = await light("camera.garden")
+        check(st == 404, "A camera without a light says so")
         first, fps = await frames("camera.garden", 5)
         check(1.5 <= fps <= 2.5, f"A camera without video gets snapshots instead ({fps:.1f} a second)")
         await call("show_camera", {"camera": "camera.broken_video"})

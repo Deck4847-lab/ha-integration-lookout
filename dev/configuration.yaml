@@ -10,8 +10,7 @@ http:
 api:
 config:
 onboarding:
-camera:
-  - platform: lookout_testcam
+lookout_testcam:  # three test cameras (see dev/custom_components/lookout_testcam)
 logger:
   default: warning
   logs:

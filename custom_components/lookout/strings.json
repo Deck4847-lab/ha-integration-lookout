@@ -72,6 +72,14 @@
         "pause": {
           "name": "Pause playback",
           "description": "Pause what's playing on the screen (apps, not HDMI). Each screen can turn this off in its own settings."
+        },
+        "snooze_timer": {
+          "name": "Snooze timer",
+          "description": "Holding Back on this popup starts this timer, e.g. one your automation checks before showing more popups. The popup shows a hint."
+        },
+        "snooze_minutes": {
+          "name": "Snooze for",
+          "description": "How long the snooze timer runs (default: the timer's own duration)."
         }
       }
     },

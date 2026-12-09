@@ -5,7 +5,8 @@
   800x600, while snapshots are 640x480).
 - Garden: snapshots only (no video stream), like a camera Lookout can't run live.
 - Broken video: says it has video, but its stream address leads nowhere.
-The stream addresses carry a made-up login, so tests can check it never reaches the log.
+The stream addresses carry a made-up login, so tests can check it never reaches the log. Each
+camera is a device (see light.py for the Front door camera's lights).
 """
 
 from __future__ import annotations
@@ -16,11 +17,16 @@ import io
 from PIL import Image, ImageDraw
 
 from homeassistant.components.camera import Camera, CameraEntityFeature
+from homeassistant.helpers.device_registry import DeviceInfo
 
 LOGIN = "lookout:not-a-real-secret"
 
 
-async def async_setup_platform(hass, config, async_add_entities, discovery_info=None):
+def device(slug: str) -> DeviceInfo:
+    return DeviceInfo(identifiers={("lookout_testcam", slug)}, name=slug.replace("_", " ").capitalize())
+
+
+async def async_setup_entry(hass, entry, async_add_entities):
     async_add_entities(
         [
             TestCamera("Front door", (40, 70, 110), f"http://{LOGIN}@127.0.0.1:8554/live.ts"),
@@ -34,7 +40,9 @@ class TestCamera(Camera):
     def __init__(self, name: str, colour: tuple[int, int, int], source: str | None = None) -> None:
         super().__init__()
         self._attr_name = name
-        self._attr_unique_id = f"lookout_testcam_{name.lower().replace(' ', '_')}"
+        slug = name.lower().replace(" ", "_")
+        self._attr_unique_id = f"lookout_testcam_{slug}"
+        self._attr_device_info = device(slug)
         self._colour = colour
         self._frame = 0
         self._source = source

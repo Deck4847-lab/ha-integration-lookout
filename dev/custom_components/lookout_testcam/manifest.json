@@ -2,6 +2,7 @@
   "domain": "lookout_testcam",
   "name": "Lookout test cameras",
   "codeowners": [],
+  "config_flow": true,
   "documentation": "https://github.com/Deck4847-lab/ha-integration-lookout",
   "iot_class": "local_polling",
   "requirements": [],

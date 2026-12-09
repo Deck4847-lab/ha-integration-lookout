@@ -26,9 +26,16 @@ launcher, Streamline (not published).
 - **Instant:** each screen keeps one HTTPS connection open to Home Assistant, which pushes popups
   down it. Screens need no open port.
 - **Limited keys:** a screen's key can only receive popups and fetch the cameras it was sent (plus
-  the cameras you allow it to show on request). It can't read or control anything else.
+  the cameras you allow it to show on request), switch those cameras' own lights, and start the
+  snooze timer a popup was sent with. It can't read or control anything else.
 - **On request:** a screen can show its chosen cameras whenever someone asks, e.g. with a remote
-  button, and flip between them with Left and Right.
+  button, flip between them with Left and Right, or show them all at once in a grid.
+- **Camera lights:** a camera's own visible light (e.g. a Reolink floodlight: the light on the
+  camera's device that isn't a settings-type light like a status LED) can be switched from the
+  screen. A light the screen turned on goes off 5 s after the screen closes its last camera
+  (flipping between cameras keeps it on). Lights switched on any other way are left alone.
+- **Snooze:** a popup sent with a `snooze_timer` can start that timer from the screen (the
+  doorbell blueprint uses this to pause person popups).
 
 ## Install
 
@@ -91,6 +98,8 @@ open: light work for a small sub-stream, heavier for a camera's full-resolution 
 | `title` | Caption; empty = the camera's name |
 | `seconds` | 5–600; empty = each screen's setting |
 | `pause` | Pause what's playing on the screen (apps, not HDMI) |
+| `snooze_timer` | A timer helper the screen may start from this popup (Streamline: Back held) |
+| `snooze_minutes` | 1–1440: how long it runs; empty = the timer's own duration |
 
 Returns which screens showed it and which were offline:
 
@@ -117,8 +126,8 @@ detection sees someone (for people who knock).
   2 minutes, and after 5 within 15 minutes pauses itself for 2 hours (the 5th popup says so).
   All of these numbers are in the form.
 - Person popups also wait 2 minutes after a button press, so its caption stays.
-- The pause is a timer helper: start it yourself before working outside the door, cancel it to
-  resume early.
+- The pause is a timer helper: start it yourself before working outside the door, or hold Back on
+  a person popup (Streamline 3.17); cancel it to resume early. Button presses still show.
 
 Import: **Settings → Automations & scenes → Blueprints → Import blueprint**, with
 `https://github.com/Deck4847-lab/ha-integration-lookout/blob/main/blueprints/automation/lookout/doorbell_popups.yaml`.
@@ -133,9 +142,11 @@ event streams send `X-Accel-Buffering: no`).
 |---|---|
 | `POST /join` `{"screen_id", "name", "model"}` | Starts pairing. Returns `request`, `secret`, `code`, `expires` (s). Rate-limited per address. |
 | `GET /join/{request}` + `X-Lookout-Join: <secret>` | `pending`, then once confirmed `{"status": "approved", "key"}` (collectable once); `404` if unknown or expired |
-| `GET /events` + `X-Lookout-Key` | Server-sent events, one JSON object per `data:` line: `hello` (`name`, `cameras` = `[{id, name}]` in order, `seconds`), `popup` (`popup`, `camera`, `title`, `seconds`, `pause`), `close`, `bye` (reconnect). `: ping` comments every 20 s. |
+| `GET /events` + `X-Lookout-Key` | Server-sent events, one JSON object per `data:` line: `hello` (`name`, `cameras` = `[{id, name, light}]` in order, `seconds`), `popup` (`popup`, `camera`, `title`, `seconds`, `pause`, `light`, and `snooze` = e.g. `"2 h"` if it can be snoozed), `close`, `bye` (reconnect). `: ping` comments every 20 s. |
 | `GET /camera/{entity_id}` + key | One picture |
-| `GET /camera/{entity_id}/stream` + key | Multipart JPEG, each part with `Content-Length`: live video frames, or snapshots about twice a second (see Live pictures) |
+| `GET /camera/{entity_id}/stream` + key | Multipart JPEG, each part with `Content-Length`: live video frames, or snapshots about twice a second (see Live pictures). `?max_fps=N` (1–30): fewer live frames, e.g. for a grid |
+| `POST /camera/{entity_id}/light` + key | Switches the camera's light; `{"on": true/false}`. `404` = no light |
+| `POST /snooze/{popup}` + key | Starts the popup's snooze timer; `{"snoozed": "2 h"}`. `404` = that popup can't be snoozed |
 
 `401` = the key is unknown (screen removed or re-paired: pair again). `403` = not a camera this
 screen was sent. `429` = too many wrong keys or pairing requests from that address; wait.
@@ -144,8 +155,9 @@ screen was sent. `429` = too many wrong keys or pairing requests from that addre
 
 `dev/run.sh` starts a throwaway Home Assistant on `http://127.0.0.1:8124` with Lookout and three fake
 cameras (state in `dev/config/`, wiped each start): one with live video (a 15 fps test pattern from
-ffmpeg, which must be installed), one with stills only, one whose video never starts. `dev/smoke_test.py` then plays a TV against it:
-pairing, popups, pictures, settings, re-pairing, removal and the limits. `dev/blueprint_test.py`
+ffmpeg, which must be installed; its device also has a floodlight and a status LED), one with
+stills only, one whose video never starts. `dev/smoke_test.py` then plays a TV against it:
+pairing, popups, pictures, lights, settings, re-pairing, removal and the limits. `dev/blueprint_test.py`
 drives the doorbell blueprint with a fake doorbell (short times: about 2 minutes).
 
 ```

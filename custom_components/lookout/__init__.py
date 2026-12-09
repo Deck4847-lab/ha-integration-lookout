@@ -28,6 +28,8 @@ from .const import (
     ATTR_PAUSE,
     ATTR_SCREENS,
     ATTR_SECONDS,
+    ATTR_SNOOZE_MINUTES,
+    ATTR_SNOOZE_TIMER,
     ATTR_TITLE,
     CONF_KIND,
     CONF_MODEL,
@@ -52,6 +54,8 @@ SHOW_SCHEMA = vol.Schema(
         vol.Optional(ATTR_TITLE): vol.All(cv.string, vol.Length(max=60)),
         vol.Optional(ATTR_SECONDS): vol.All(vol.Coerce(int), vol.Range(min=5, max=600)),
         vol.Optional(ATTR_PAUSE, default=False): cv.boolean,
+        vol.Optional(ATTR_SNOOZE_TIMER): cv.entity_domain("timer"),
+        vol.Optional(ATTR_SNOOZE_MINUTES): vol.All(vol.Coerce(int), vol.Range(min=1, max=1440)),
     }
 )
 CLOSE_SCHEMA = vol.Schema({vol.Optional(ATTR_SCREENS): vol.All(cv.ensure_list, [cv.string])})
@@ -103,7 +107,15 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         title = call.data.get(ATTR_TITLE) or state.name
         screens = screens_for(call)
         for screen in screens:
-            hub.show(screen, camera, title, call.data.get(ATTR_SECONDS), call.data[ATTR_PAUSE])
+            hub.show(
+                screen,
+                camera,
+                title,
+                call.data.get(ATTR_SECONDS),
+                call.data[ATTR_PAUSE],
+                call.data.get(ATTR_SNOOZE_TIMER),
+                call.data.get(ATTR_SNOOZE_MINUTES),
+            )
         return report(screens)
 
     async def close_popup(call: ServiceCall) -> ServiceResponse:

@@ -25,6 +25,17 @@ show_camera:
       default: false
       selector:
         boolean:
+    snooze_timer:
+      selector:
+        entity:
+          domain: timer
+    snooze_minutes:
+      selector:
+        number:
+          min: 1
+          max: 1440
+          unit_of_measurement: min
+          mode: box
 close_popup:
   fields:
     screens:

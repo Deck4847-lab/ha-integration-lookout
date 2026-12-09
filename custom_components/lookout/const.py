@@ -28,6 +28,8 @@ ATTR_SCREENS: Final = "screens"
 ATTR_TITLE: Final = "title"
 ATTR_SECONDS: Final = "seconds"
 ATTR_PAUSE: Final = "pause"
+ATTR_SNOOZE_TIMER: Final = "snooze_timer"  # holding Back on the popup starts this timer…
+ATTR_SNOOZE_MINUTES: Final = "snooze_minutes"  # …for this long (else the timer's own duration)
 
 SERVICE_SHOW_CAMERA: Final = "show_camera"
 SERVICE_CLOSE_POPUP: Final = "close_popup"
@@ -38,6 +40,8 @@ URL_JOIN_STATUS: Final = "/api/lookout/join/{request_id}"
 URL_EVENTS: Final = "/api/lookout/events"
 URL_CAMERA: Final = "/api/lookout/camera/{entity_id}"
 URL_CAMERA_STREAM: Final = "/api/lookout/camera/{entity_id}/stream"
+URL_LIGHT: Final = "/api/lookout/camera/{entity_id}/light"
+URL_SNOOZE: Final = "/api/lookout/snooze/{popup}"
 HEADER_KEY: Final = "X-Lookout-Key"
 HEADER_JOIN: Final = "X-Lookout-Join"
 
@@ -67,5 +71,8 @@ LIVE_RETRY_AFTER: Final = 300  # …doubling after each failure, up to this (sna
 STREAM_MAX: Final = 600  # a single camera stream never runs longer than this
 FULL_SCREEN_MAX: Final = 300  # the screen may keep a popup full screen this long
 VIEW_MARGIN: Final = 60  # extra time a screen may keep fetching a camera it was sent
+
+# Camera lights (a camera's visible light, switched from the screen with a held OK)
+LIGHT_OFF_AFTER: Final = 5  # a light a screen turned on goes off this long after it closes its cameras
 
 SIGNAL_CONNECTED: Final = "lookout_connected_{}"
