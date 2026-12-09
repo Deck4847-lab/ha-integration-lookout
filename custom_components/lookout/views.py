@@ -30,7 +30,6 @@ from .const import (
     HEADER_KEY,
     HEARTBEAT,
     JOIN_TTL,
-    LIVE_FIRST_FRAME,
     LIVE_IDLE,
     LIVE_LINGER,
     STREAM_MAX,
@@ -233,7 +232,8 @@ class CameraStreamView(_ScreenView):
     """Moving pictures (multipart JPEG, each part with a Content-Length).
 
     Live video when the camera has a video stream (see live.py); otherwise, or if that fails,
-    a fresh snapshot every FRAME_INTERVAL. Screens can't tell the two apart.
+    a fresh snapshot every FRAME_INTERVAL. Snapshots also fill the seconds a camera takes to
+    start its video. Screens can't tell the two apart.
     """
 
     url = URL_CAMERA_STREAM
@@ -265,7 +265,8 @@ class CameraStreamView(_ScreenView):
                 and screen.may_view(entity_id)
             )
 
-        async def snapshot() -> None:
+        async def snapshot(pace: bool = True) -> None:
+            """One fresh still; with pace, then wait out the rest of FRAME_INTERVAL."""
             started = time.monotonic()
             try:
                 image = await camera.async_get_image(hass, entity_id)
@@ -273,7 +274,8 @@ class CameraStreamView(_ScreenView):
                 await asyncio.sleep(1)
                 return
             await _write_part(response, image.content_type, image.content)
-            await asyncio.sleep(max(0.0, FRAME_INTERVAL - (time.monotonic() - started)))
+            if pace:
+                await asyncio.sleep(max(0.0, FRAME_INTERVAL - (time.monotonic() - started)))
 
         feed: LiveFeed | None = await hub.live.get(entity_id)
         try:
@@ -285,12 +287,24 @@ class CameraStreamView(_ScreenView):
                 try:
                     last = 0
                     while allowed():
-                        got = await feed.next_frame(last, LIVE_FIRST_FRAME if not last else LIVE_IDLE)
+                        if last:
+                            got = await feed.next_frame(last, LIVE_IDLE)
+                        else:
+                            # Video not started yet: a fresh still now, then wait for video for
+                            # the rest of FRAME_INTERVAL (stills twice a second until it comes).
+                            started = time.monotonic()
+                            got = await feed.next_frame(0, 0)  # already running (warm)?
+                            if got is None and feed.running and not feed.failed:
+                                await snapshot(pace=False)
+                                got = await feed.next_frame(
+                                    0, FRAME_INTERVAL - (time.monotonic() - started)
+                                )
                         if got is not None:
                             last, jpeg = got
                             await _write_part(response, "image/jpeg", jpeg)
                         elif feed.running and not feed.failed:
-                            await snapshot()  # video is slow to start: a still meanwhile
+                            if last:
+                                await snapshot()  # the video stalled: a fresh still meanwhile
                         else:
                             break
                 finally:

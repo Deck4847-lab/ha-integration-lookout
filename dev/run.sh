@@ -13,10 +13,12 @@ mkdir -p config/blueprints/automation
 ln -s ../../../../blueprints/automation/lookout config/blueprints/automation/lookout
 
 # The "Front door" test camera's video: a 15 fps test pattern served to one viewer at a time
-# (like a camera's stream; Lookout opens one per camera). Restarts for the next viewer.
+# (like a camera's stream; Lookout opens one per camera). Restarts for the next viewer. Like a
+# real camera it takes a while to start (2 s), and it's 800x600 so tests can tell its frames from
+# the camera's 640x480 snapshots.
 ( while true; do
-    ffmpeg -hide_banner -loglevel error -re -f lavfi -i testsrc2=size=640x480:rate=15 \
-      -c:v libx264 -preset ultrafast -tune zerolatency -g 15 -pix_fmt yuv420p \
+    ffmpeg -hide_banner -loglevel error -re -f lavfi -i testsrc2=size=800x600:rate=15 \
+      -vf "select=gte(t\\,2)" -c:v libx264 -preset ultrafast -tune zerolatency -g 15 -pix_fmt yuv420p \
       -f mpegts -listen 1 http://127.0.0.1:8554/live.ts </dev/null || sleep 0.2
   done ) &
 SOURCE=$!

@@ -65,8 +65,9 @@ A popup shows a still first, then moving pictures:
 
 - **Cameras with a video stream** (Reolink and most IP cameras): Home Assistant's own ffmpeg reads
   the video and passes every frame on as a JPEG, at the camera's frame rate (up to 25 a second,
-  scaled down to 1280 pixels wide at most). The popup starts the camera's video straight away, so
-  it's usually running by the time the screen asks. Screens showing the same camera share one
+  scaled down to 1280 pixels wide at most). The popup starts the camera's video straight away;
+  until its first frame arrives (a few seconds for some cameras), the screen gets a fresh snapshot
+  twice a second. Screens showing the same camera share one
   connection to it, and it stops 10 s after the last one closes. The stream address (and the
   camera's login in it) never leaves Home Assistant.
 - **Cameras without one**, or when the video won't start: a fresh snapshot twice a second, as

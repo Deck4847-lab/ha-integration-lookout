@@ -61,7 +61,6 @@ LIVE_MAX_WIDTH: Final = 1280  # pictures wider than this are scaled down
 LIVE_QUALITY: Final = 5  # ffmpeg JPEG quality, 2 (best) to 31
 LIVE_WARM: Final = 20  # a popup starts the camera's feed and keeps it this long for the screens
 LIVE_LINGER: Final = 10  # after the last screen stops watching (quick flips back stay live)
-LIVE_FIRST_FRAME: Final = 6  # a screen gets a snapshot if no live picture came by then
 LIVE_IDLE: Final = 10  # no picture for this long: the feed has stopped
 LIVE_RETRY_AFTER: Final = 300  # a camera whose video gave nothing uses snapshots this long
 STREAM_MAX: Final = 600  # a single camera stream never runs longer than this

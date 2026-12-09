@@ -52,6 +52,19 @@ async def login(s: aiohttp.ClientSession) -> str:
         return (await r.json())["access_token"]
 
 
+def jpeg_width(data: bytes) -> int:
+    """Width from a JPEG's frame header (live test frames are 800 wide, snapshots 640)."""
+    i = 2
+    while i + 9 < len(data):
+        if data[i] != 0xFF:
+            return 0
+        marker, size = data[i + 1], int.from_bytes(data[i + 2 : i + 4], "big")
+        if marker in (0xC0, 0xC1, 0xC2):
+            return int.from_bytes(data[i + 7 : i + 9], "big")
+        i += 2 + size
+    return 0
+
+
 def ffmpeg_viewers() -> int:
     """Lookout's ffmpeg processes reading the fake Front door camera's video."""
     n = 0
@@ -191,34 +204,54 @@ async def main() -> None:
 
         async def frames(cam: str, count: int, timeout: float = 15) -> tuple[float, float]:
             """Reads `count` pictures of a camera's stream: (seconds to the first, pictures a second after)."""
+            first, _, _, fps, _ = await watch(cam, count, timeout)
+            return first, fps
+
+        async def watch(cam: str, live: int, timeout: float = 15) -> tuple[float, float, int, float, float]:
+            """Reads a stream until `live` live (800-wide) pictures came. Returns seconds to the first
+            picture, seconds to the first live one, stills before it, live pictures a second, and
+            the longest gap between stills (or with snapshot-only cameras, all pictures count)."""
             async with s.get(f"{BASE}/api/lookout/camera/{cam}/stream", headers=K) as r:
                 t0 = time.monotonic()
-                first, t1, n = -1.0, t0, 0
-                while n < count:
+                first = first_live = -1.0
+                stills, n, gap, last_still = 0, 0, 0.0, t0
+                while n < live:
                     line = await asyncio.wait_for(r.content.readline(), timeout)
-                    if line.lower().startswith(b"content-length:"):
-                        size = int(line.split(b":")[1])
-                        await r.content.readline()
-                        data = await r.content.readexactly(size)
-                        if data[:2] == b"\xff\xd8":
-                            n += 1
-                            if n == 1:
-                                first = t1 = time.monotonic()
-                fps = (n - 1) / max(0.001, time.monotonic() - t1)
-                return first - t0, fps
+                    if not line.lower().startswith(b"content-length:"):
+                        continue
+                    size = int(line.split(b":")[1])
+                    await r.content.readline()
+                    data = await r.content.readexactly(size)
+                    now = time.monotonic()
+                    if first < 0:
+                        first = now
+                    if jpeg_width(data) == 640 and cam == "camera.front_door":
+                        stills += 1
+                        gap = max(gap, now - last_still)
+                        last_still = now
+                        continue
+                    n += 1
+                    if n == 1:
+                        first_live = now
+                fps = (n - 1) / max(0.001, time.monotonic() - first_live)
+                return first - t0, first_live - t0, stills, fps, gap
 
         async with s.get(f"{BASE}/api/lookout/camera/camera.front_door", headers=K) as r:
             body = await r.read()
             check(r.status == 200 and body[:2] == b"\xff\xd8", f"Screen fetches the camera picture ({len(body)} bytes JPEG)")
-        # The popup already started the camera's live feed, so the stream should start at once.
-        first, fps = await frames("camera.front_door", 45)
-        check(first < 2 and fps >= 11, f"Live stream: first picture after {first:.2f} s, then {fps:.1f} a second (camera sends 15)")
+        # The popup already started the camera's video, which takes ~2.5 s to give its first frame:
+        # snapshots twice a second until then, then every frame the camera sends (15 a second).
+        first, live_at, stills, fps, gap = await watch("camera.front_door", 45)
+        check(first < 1, f"Stream starts at once ({first:.2f} s)")
+        check(stills >= 2 and gap < 1, f"Snapshots while the video starts ({stills}, at most {gap:.2f} s apart)")
+        check(live_at < 4, f"Live video takes over after {live_at:.1f} s")
+        check(13.5 <= fps <= 16, f"Live: {fps:.1f} pictures a second, no repeated frames (camera sends 15)")
         viewers = [asyncio.create_task(frames("camera.front_door", 30)) for _ in range(2)]
         await asyncio.sleep(1.2)
         running = ffmpeg_viewers()
         both = await asyncio.gather(*viewers)
-        check(running == 1 and all(f >= 11 for _, f in both),
-              f"Two screens on one camera share one feed ({running} ffmpeg; {both[0][1]:.1f} and {both[1][1]:.1f} a second)")
+        check(running == 1 and all(13.5 <= f <= 16 for _, f in both) and all(t < 0.2 for t, _ in both),
+              f"Two screens on one running feed: live at once, one ffmpeg ({running}; {both[0][1]:.1f} and {both[1][1]:.1f} a second)")
 
         # 6. Things a screen must not be able to do.
         async with s.get(f"{BASE}/api/lookout/camera/camera.garden", headers=K) as r:

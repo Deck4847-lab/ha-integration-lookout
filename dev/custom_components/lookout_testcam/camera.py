@@ -1,7 +1,8 @@
 """Fake 4:3 cameras for testing Lookout.
 
 - Front door: snapshots plus a live video stream (dev/run.sh serves a 15 fps test pattern on
-  127.0.0.1:8554, a keyframe every second, much like a Reolink sub-stream).
+  127.0.0.1:8554 that starts after 2 s, a keyframe every second, much like a Reolink sub-stream;
+  800x600, while snapshots are 640x480).
 - Garden: snapshots only (no video stream), like a camera Lookout can't run live.
 - Broken video: says it has video, but its stream address leads nowhere.
 The stream addresses carry a made-up login, so tests can check it never reaches the log.

@@ -104,12 +104,15 @@ class LiveFeed:
     async def next_frame(self, after: int, timeout: float) -> tuple[int, bytes] | None:
         """The first picture newer than `after`; None if the feed failed or nothing came in time."""
         async with self._changed:
-            try:
-                await asyncio.wait_for(
-                    self._changed.wait_for(lambda: self.seq > after or self.failed), timeout
-                )
-            except TimeoutError:
-                return None
+            if not (self.seq > after or self.failed):
+                if timeout <= 0:
+                    return None
+                try:
+                    await asyncio.wait_for(
+                        self._changed.wait_for(lambda: self.seq > after or self.failed), timeout
+                    )
+                except TimeoutError:
+                    return None
             if self.seq > after and self.frame is not None:
                 return self.seq, self.frame
             return None
@@ -129,6 +132,8 @@ class LiveFeed:
             "-vf", f"scale='min({LIVE_MAX_WIDTH},iw)':-2",
             "-c:v", "mjpeg",
             "-q:v", str(LIVE_QUALITY),
+            # every frame as it arrives: never repeat frames to fill a rate the camera claims
+            "-fps_mode", "passthrough",
             "-f", "mpjpeg",
             "pipe:1",
         ]  # fmt: skip
