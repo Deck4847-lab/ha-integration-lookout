@@ -15,8 +15,12 @@ boxes running the [Streamline launcher](https://github.com/Deck4847-lab/streamli
 
 ## Install
 
-Copy `custom_components/lookout` into your Home Assistant's `config/custom_components/`, restart
-Home Assistant, then **Settings → Devices & services → Add integration → Lookout**.
+**With HACS:** HACS → ⋮ → **Custom repositories** → add
+`https://github.com/Deck4847-lab/ha-integration-lookout`, type **Integration**. Download Lookout,
+restart Home Assistant, then **Settings → Devices & services → Add integration → Lookout**.
+
+**By hand:** copy `custom_components/lookout` into your Home Assistant's
+`config/custom_components/`, restart, and add it the same way.
 
 Tested with Home Assistant 2026.11.2 and 2026.12.1.
 
@@ -89,3 +93,11 @@ python3.14 -m venv .venv && .venv/bin/pip install homeassistant==2026.12.1
 ./dev/run.sh &
 .venv/bin/python dev/smoke_test.py
 ```
+
+## Licence
+
+Copyright © 2026 Deck4847
+
+Lookout is free software: you can redistribute it and/or modify it under the terms of the
+[GNU General Public License version 3](LICENSE) or (at your option) any later version. It comes
+with no warranty. Changed versions you share must be under the same licence, with their source.
