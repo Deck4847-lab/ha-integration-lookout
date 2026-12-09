@@ -104,7 +104,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
                 translation_key="no_camera",
                 translation_placeholders={"camera": camera},
             )
-        title = call.data.get(ATTR_TITLE) or state.name
+        title = call.data.get(ATTR_TITLE) or hub.camera_name(camera)
         screens = screens_for(call)
         for screen in screens:
             hub.show(

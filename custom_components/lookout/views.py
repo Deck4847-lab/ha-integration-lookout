@@ -181,11 +181,10 @@ class EventsView(_ScreenView):
             hass = request.app[KEY_HASS]
             cameras = []
             for entity_id in screen.cameras:
-                state = hass.states.get(entity_id)
                 cameras.append(
                     {
                         "id": entity_id,
-                        "name": state.name if state else entity_id,
+                        "name": hub.camera_name(entity_id),
                         "light": hub.light_for(entity_id) is not None,
                     }
                 )

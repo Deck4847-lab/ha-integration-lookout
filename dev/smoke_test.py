@@ -347,7 +347,8 @@ async def main() -> None:
         hello = await sse.next()
         check(hello.get("cameras") == [{"id": "camera.garden", "name": "Garden", "light": False},
                                        {"id": "camera.front_door", "name": "Front door", "light": True}]
-              and hello.get("seconds") == 20, "Reconnected screen gets its cameras, in order, with names and lights")
+              and hello.get("seconds") == 20,
+              "Reconnected screen gets its cameras, in order, with names and lights (Garden, not 'Garden Fluent')")
         for cam in ("camera.garden", "camera.front_door"):
             async with s.get(f"{BASE}/api/lookout/camera/{cam}", headers=K) as r:
                 check(r.status == 200, f"Screen may now show {cam} on request")

@@ -16,7 +16,7 @@ from homeassistant.const import STATE_ON
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.data_entry_flow import UnknownFlow
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 
 from .const import (
@@ -326,6 +326,23 @@ class LookoutHub:
         await self.hass.services.async_call("timer", "start", data, blocking=True)
         _LOGGER.info("%s snoozed popups with %s", screen.name, timer)
         return duration_text(minutes)
+
+    # ------------------------------------------------------------------ camera names
+
+    def camera_name(self, camera: str) -> str:
+        """The camera's own name for captions: "Doorbell", not its stream's "Doorbell Fluent".
+        That is the device's name when the entity is named after its device, unless someone
+        gave the entity a name of its own."""
+        state = self.hass.states.get(camera)
+        name = state.name if state else camera
+        entry = er.async_get(self.hass).async_get(camera)
+        if entry is None or entry.device_id is None or entry.name:
+            return name
+        device = dr.async_get(self.hass).async_get(entry.device_id)
+        device_name = device and (device.name_by_user or device.name)
+        if device_name and name.startswith(device_name):
+            return device_name
+        return name
 
     # ------------------------------------------------------------------ camera lights
 
