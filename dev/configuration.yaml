@@ -17,3 +17,35 @@ logger:
   logs:
     custom_components.lookout: debug
     homeassistant.setup: info
+
+# A fake doorbell for dev/blueprint_test.py: switches stand in for Reolink's sensors.
+input_boolean:
+  test_ring:
+  test_person:
+template:
+  - binary_sensor:
+      - name: Test doorbell visitor
+        state: "{{ is_state('input_boolean.test_ring', 'on') }}"
+      - name: Test doorbell person
+        state: "{{ is_state('input_boolean.test_person', 'on') }}"
+counter:
+  doorbell_person_alerts:
+timer:
+  doorbell_person_pause:
+    duration: "02:00:00"
+    restore: true
+automation:
+  - id: lookout_doorbell_test
+    alias: Lookout doorbell test
+    use_blueprint:
+      path: lookout/doorbell_popups.yaml
+      input:
+        ring_sensor: binary_sensor.test_doorbell_visitor
+        person_sensor: binary_sensor.test_doorbell_person
+        camera: camera.front_door
+        gap_minutes: 1
+        max_alerts: 3
+        window_minutes: 1
+        pause_minutes: 1
+        alert_counter: counter.doorbell_person_alerts
+        pause_timer: timer.doorbell_person_pause

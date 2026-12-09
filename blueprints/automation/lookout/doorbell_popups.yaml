@@ -1,0 +1,258 @@
+blueprint:
+  name: Lookout doorbell popups
+  author: Deck4847
+  description: >-
+    Shows the doorbell camera on Lookout screens when someone presses the doorbell button, and when
+    the doorbell's person detection sees someone (for people who knock).
+
+
+    **Button presses always show** and can pause what's playing.
+    **Person detection** never pauses anything, shows at most once every few minutes, and after too
+    many in a short time (someone working outside the door) pauses itself for a while; the last
+    popup before the pause says so. Start the pause timer yourself to silence person popups in
+    advance, or cancel it to resume early.
+
+
+    Needs two helpers (Settings → Devices & services → Helpers → Create helper): a **Counter**
+    (e.g. "Doorbell person alerts") and a **Timer** (e.g. "Doorbell person pause", duration
+    02:00:00, Restore on).
+  domain: automation
+  homeassistant:
+    min_version: 2026.11.0
+  source_url: https://github.com/Deck4847-lab/ha-integration-lookout/blob/main/blueprints/automation/lookout/doorbell_popups.yaml
+  input:
+    doorbell:
+      name: Doorbell
+      icon: mdi:doorbell-video
+      input:
+        ring_sensor:
+          name: Button press sensor
+          description: Turns on when someone presses the doorbell (Reolink "Visitor").
+          selector:
+            entity:
+              filter:
+                - domain: binary_sensor
+        person_sensor:
+          name: Person detection sensor
+          description: Turns on when the doorbell sees a person (Reolink "Person").
+          selector:
+            entity:
+              filter:
+                - domain: binary_sensor
+        camera:
+          name: Camera to show
+          description: The doorbell's fluent (low-resolution) stream loads fastest.
+          selector:
+            entity:
+              filter:
+                - domain: camera
+        screens:
+          name: Screens
+          description: Leave empty for every Lookout screen.
+          default: []
+          selector:
+            device:
+              multiple: true
+              filter:
+                - integration: lookout
+    popups:
+      name: Popups
+      icon: mdi:television-shimmer
+      input:
+        ring_title:
+          name: Caption for a button press
+          default: Doorbell
+          selector:
+            text:
+        person_title:
+          name: Caption for person detection
+          default: Someone at the door
+          selector:
+            text:
+        ring_pause:
+          name: Pause what's playing on a button press
+          description: Apps only (not HDMI). Person detection never pauses. Each screen can also turn this off.
+          default: true
+          selector:
+            boolean:
+    limits:
+      name: Person detection limits
+      icon: mdi:account-clock
+      input:
+        gap_minutes:
+          name: At most one person popup every
+          description: Also how long person popups wait after a button press, so its caption stays.
+          default: 2
+          selector:
+            number:
+              min: 0
+              max: 30
+              unit_of_measurement: min
+              mode: box
+        max_alerts:
+          name: Pause after this many person popups…
+          default: 5
+          selector:
+            number:
+              min: 2
+              max: 20
+              mode: box
+        window_minutes:
+          name: …within
+          default: 15
+          selector:
+            number:
+              min: 1
+              max: 120
+              unit_of_measurement: min
+              mode: box
+        pause_minutes:
+          name: Pause person popups for
+          default: 120
+          selector:
+            number:
+              min: 1
+              max: 1440
+              unit_of_measurement: min
+              mode: box
+        alert_counter:
+          name: Counter helper
+          description: Counts recent person popups. Create a Counter helper for this.
+          selector:
+            entity:
+              filter:
+                - domain: counter
+        pause_timer:
+          name: Timer helper
+          description: Runs while person popups are held back. Start it yourself to pause them.
+          selector:
+            entity:
+              filter:
+                - domain: timer
+
+# Parallel: each person popup waits out its window to count itself out again.
+mode: parallel
+max: 50
+max_exceeded: silent
+
+triggers:
+  - trigger: state
+    entity_id: !input ring_sensor
+    from: "off"
+    to: "on"
+    id: ring
+  - trigger: state
+    entity_id: !input person_sensor
+    from: "off"
+    to: "on"
+    id: person
+  # Waiting runs end when Home Assistant restarts or the automation reloads; start counting afresh.
+  - trigger: homeassistant
+    event: start
+    id: reset
+  - trigger: state
+    entity_id: !input alert_counter
+    for:
+      minutes: !input window_minutes
+    id: reset
+
+variables:
+  camera: !input camera
+  screens: !input screens
+  ring_title: !input ring_title
+  person_title: !input person_title
+  ring_pause: !input ring_pause
+  gap_minutes: !input gap_minutes
+  max_alerts: !input max_alerts
+  window_minutes: !input window_minutes
+  pause_minutes: !input pause_minutes
+  alert_counter: !input alert_counter
+  pause_timer: !input pause_timer
+  pause_text: >-
+    {{ (pause_minutes // 60) ~ ' h' if pause_minutes % 60 == 0 and pause_minutes >= 60
+       else pause_minutes ~ ' min' }}
+
+actions:
+  - choose:
+      # A button press: always shown.
+      - conditions:
+          - condition: trigger
+            id: ring
+        sequence:
+          - action: lookout.show_camera
+            continue_on_error: true
+            data:
+              camera: "{{ camera }}"
+              screens: "{{ screens }}"
+              title: "{{ ring_title }}"
+              pause: "{{ ring_pause }}"
+          # Hold person popups back briefly so the button press caption isn't replaced.
+          - if:
+              - condition: template
+                value_template: "{{ gap_minutes > 0 and is_state(pause_timer, 'idle') }}"
+            then:
+              - action: timer.start
+                target:
+                  entity_id: "{{ pause_timer }}"
+                data:
+                  duration: "{{ (gap_minutes * 60) | int }}"
+
+      # Person detection: only when the timer isn't holding popups back.
+      - conditions:
+          - condition: trigger
+            id: person
+          - condition: template
+            value_template: "{{ is_state(pause_timer, 'idle') }}"
+        sequence:
+          - action: counter.increment
+            target:
+              entity_id: "{{ alert_counter }}"
+          - if:
+              - condition: template
+                value_template: "{{ states(alert_counter) | int(0) >= max_alerts }}"
+            then:
+              - action: lookout.show_camera
+                continue_on_error: true
+                data:
+                  camera: "{{ camera }}"
+                  screens: "{{ screens }}"
+                  title: "{{ person_title }} · person alerts paused {{ pause_text }}"
+              - action: timer.start
+                target:
+                  entity_id: "{{ pause_timer }}"
+                data:
+                  duration: "{{ (pause_minutes * 60) | int }}"
+            else:
+              - action: lookout.show_camera
+                continue_on_error: true
+                data:
+                  camera: "{{ camera }}"
+                  screens: "{{ screens }}"
+                  title: "{{ person_title }}"
+              - if:
+                  - condition: template
+                    value_template: "{{ gap_minutes > 0 }}"
+                then:
+                  - action: timer.start
+                    target:
+                      entity_id: "{{ pause_timer }}"
+                    data:
+                      duration: "{{ (gap_minutes * 60) | int }}"
+          # This popup stops counting once it's older than the window.
+          - delay:
+              minutes: "{{ window_minutes }}"
+          - if:
+              - condition: template
+                value_template: "{{ states(alert_counter) | int(0) > 0 }}"
+            then:
+              - action: counter.decrement
+                target:
+                  entity_id: "{{ alert_counter }}"
+
+      - conditions:
+          - condition: trigger
+            id: reset
+        sequence:
+          - action: counter.reset
+            target:
+              entity_id: "{{ alert_counter }}"

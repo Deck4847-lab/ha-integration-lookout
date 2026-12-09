@@ -85,6 +85,24 @@ data:
 
 `screens` (optional). Closes the popup.
 
+## Doorbell blueprint
+
+[`blueprints/automation/lookout/doorbell_popups.yaml`](blueprints/automation/lookout/doorbell_popups.yaml):
+the doorbell camera on screens when someone presses the button, or when the doorbell's person
+detection sees someone (for people who knock).
+
+- **Button presses always show**, captioned "Doorbell", and can pause what's playing.
+- **Person detection** ("Someone at the door") never pauses anything, shows at most once every
+  2 minutes, and after 5 within 15 minutes pauses itself for 2 hours (the 5th popup says so).
+  All of these numbers are in the form.
+- Person popups also wait 2 minutes after a button press, so its caption stays.
+- The pause is a timer helper: start it yourself before working outside the door, cancel it to
+  resume early.
+
+Import: **Settings → Automations & scenes → Blueprints → Import blueprint**, with
+`https://github.com/Deck4847-lab/ha-integration-lookout/blob/main/blueprints/automation/lookout/doorbell_popups.yaml`.
+It needs a **Counter** helper and a **Timer** helper (duration 02:00:00, Restore on).
+
 ## How screens talk to it
 
 All under `/api/lookout`, through the same address as the Home Assistant UI (reverse proxies work;
@@ -105,7 +123,8 @@ screen was sent. `429` = too many wrong keys or pairing requests from that addre
 
 `dev/run.sh` starts a throwaway Home Assistant on `http://127.0.0.1:8124` with Lookout and two fake
 cameras (state in `dev/config/`, wiped each start). `dev/smoke_test.py` then plays a TV against it:
-pairing, popups, pictures, settings, re-pairing, removal and the limits.
+pairing, popups, pictures, settings, re-pairing, removal and the limits. `dev/blueprint_test.py`
+drives the doorbell blueprint with a fake doorbell (short times: about 2 minutes).
 
 ```
 python3.14 -m venv .venv && .venv/bin/pip install homeassistant==2026.12.1
