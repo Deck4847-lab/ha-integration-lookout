@@ -253,6 +253,23 @@ async def main() -> None:
         check(running == 1 and all(13.5 <= f <= 16 for _, f in both) and all(t < 0.2 for t, _ in both),
               f"Two screens on one running feed: live at once, one ffmpeg ({running}; {both[0][1]:.1f} and {both[1][1]:.1f} a second)")
 
+        # The camera's video drops mid-popup (killed, like a network cut; the fake camera restarts
+        # it at once): stills meanwhile, live again by itself, and the log says what happened.
+        async def cut_video() -> None:
+            await asyncio.sleep(2)
+            proc = await asyncio.create_subprocess_exec("pkill", "-9", "-f", "[l]isten 1 http://127.0.0.1:8554")
+            await proc.wait()
+        cut = asyncio.create_task(cut_video())
+        t_cut = time.monotonic()
+        await watch("camera.front_door", 100, timeout=10)
+        took = time.monotonic() - t_cut
+        await cut
+        with open("dev/config/home-assistant.log", encoding="utf-8") as f:
+            log = f.read()
+        check("camera.front_door: the camera ended its video" in log and "not-a-real-secret" not in log,
+              "A camera dropping its video is logged (without its login)")
+        check(took < 25, f"…and the popup gets live video back by itself (100 live pictures in {took:.0f} s)")
+
         # 6. Things a screen must not be able to do.
         async with s.get(f"{BASE}/api/lookout/camera/camera.garden", headers=K) as r:
             check(r.status == 403, "A camera it wasn't sent is refused")

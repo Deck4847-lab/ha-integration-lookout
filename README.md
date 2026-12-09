@@ -71,8 +71,10 @@ A popup shows a still first, then moving pictures:
   connection to it, and it stops 10 s after the last one closes. The stream address (and the
   camera's login in it) never leaves Home Assistant.
 - **Cameras without one**, or when the video won't start: a fresh snapshot twice a second, as
-  Home Assistant's own camera preview does. A camera whose video failed uses snapshots for
-  5 minutes before trying again; the log says why (with logins removed).
+  Home Assistant's own camera preview does. Video that won't start is tried again after 5 s, then
+  10, 20… up to every 5 minutes, and an open popup switches back to live video as soon as it works
+  (also after a camera drops its video mid-popup). The log says why (logins removed; at most one
+  warning an hour per camera, the rest in the debug log).
 
 For a smoother picture, raise the frame rate of the camera's sub-stream (for Reolink, the
 *fluent* stream) in the camera's own settings. Each frame is decoded and re-encoded while a popup is

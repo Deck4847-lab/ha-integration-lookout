@@ -282,6 +282,8 @@ class CameraStreamView(_ScreenView):
             while allowed():
                 if feed is None:
                     await snapshot()
+                    # Live video again once the camera's retry time has come (and it works).
+                    feed = await hub.live.get(entity_id)
                     continue
                 feed.viewers += 1
                 try:

@@ -33,6 +33,7 @@ from .const import (
     LIVE_MAX_WIDTH,
     LIVE_QUALITY,
     LIVE_RETRY_AFTER,
+    LIVE_RETRY_FIRST,
     LIVE_WARM,
 )
 
@@ -42,6 +43,17 @@ _LOGGER = logging.getLogger(__name__)
 _LOGIN = re.compile(r"(?i)(\b[a-z][a-z0-9+.-]*://)[^/\s]*@")
 _PASSWORD_PARAM = re.compile(r"(?i)\b(password|passwd|pwd|token|user|username)=[^&\s]+")
 MAX_FRAME = 8 * 1024 * 1024
+WARN_EVERY = 3600  # a camera whose video keeps failing: one warning an hour, the rest debug
+_last_warning: dict[tuple[str, str], float] = {}
+
+
+def _level(entity_id: str, kind: str) -> int:
+    """WARNING the first time in an hour for this camera and kind of trouble, else DEBUG."""
+    now = time.monotonic()
+    if now - _last_warning.get((entity_id, kind), -WARN_EVERY) >= WARN_EVERY:
+        _last_warning[(entity_id, kind)] = now
+        return logging.WARNING
+    return logging.DEBUG
 
 
 def redact(text: str) -> str:
@@ -58,9 +70,11 @@ class LiveFeed:
         entity_id: str,
         source: str,
         on_nothing: Callable[[str], None],
+        on_working: Callable[[str], None],
     ) -> None:
         self.hass = hass
         self._on_nothing = on_nothing
+        self._on_working = on_working
         self.entity_id = entity_id
         self._source = source
         self.frame: bytes | None = None  # the newest picture
@@ -146,6 +160,7 @@ class LiveFeed:
         last_published = 0.0
         drain: asyncio.Task[None] | None = None
         stopped = False
+        dropped = False  # the video ended without Lookout stopping it
         try:
             self._proc = await asyncio.create_subprocess_exec(
                 binary,
@@ -163,9 +178,11 @@ class LiveFeed:
                     break
                 frame = await asyncio.wait_for(_read_part(reader), LIVE_IDLE)
                 if frame is None:
+                    dropped = True
                     break
                 self._frames += 1
                 if self._frames == 1:
+                    self._on_working(self.entity_id)
                     _LOGGER.debug(
                         "Live feed %s: first picture after %.1f s",
                         self.entity_id,
@@ -183,13 +200,21 @@ class LiveFeed:
             stopped = True  # Home Assistant is stopping
             raise
         except asyncio.IncompleteReadError:
-            pass  # ffmpeg ended in the middle of a picture
+            dropped = True  # ffmpeg ended in the middle of a picture
         except TimeoutError:
             if self._frames:
                 _LOGGER.warning("Live feed %s: the camera stopped sending video", self.entity_id)
         except (OSError, ValueError) as err:
             _LOGGER.warning("Live feed %s: couldn't run ffmpeg: %s", self.entity_id, err)
         finally:
+            proc_code: int | None = None
+            if dropped and self._proc is not None:
+                # Let ffmpeg finish: its exit code and last words say why the video ended.
+                with contextlib.suppress(Exception):
+                    proc_code = await asyncio.wait_for(self._proc.wait(), 2)
+                if drain is not None:
+                    with contextlib.suppress(Exception):
+                        await asyncio.wait_for(asyncio.shield(drain), 1)
             await self._kill()
             if drain is not None:
                 drain.cancel()
@@ -198,12 +223,15 @@ class LiveFeed:
             elif self._frames == 0:
                 self._on_nothing(self.entity_id)
                 message = redact(bytes(self._stderr).decode(errors="replace")).strip()
-                _LOGGER.warning(
-                    "Live feed %s gave no pictures, using snapshots instead%s",
+                _LOGGER.log(
+                    _level(self.entity_id, "nothing"),
+                    "Live feed %s gave no pictures, using snapshots for now%s",
                     self.entity_id,
                     f": {message[-300:]}" if message else "",
                 )
             else:
+                if dropped:
+                    self._log_drop(proc_code)
                 seconds = max(0.1, time.monotonic() - self._started)
                 _LOGGER.debug(
                     "Live feed %s ended: %d pictures in %.0f s (%.1f a second)",
@@ -215,6 +243,19 @@ class LiveFeed:
             async with self._changed:
                 self.failed = True
                 self._changed.notify_all()
+
+    def _log_drop(self, code: int | None) -> None:
+        """The camera's video ended by itself (a screen may have been watching): say why."""
+        message = redact(bytes(self._stderr).decode(errors="replace")).strip()
+        _LOGGER.log(
+            _level(self.entity_id, "drop"),
+            "Live feed %s: the camera ended its video after %d pictures (ffmpeg exit %s)%s. "
+            "Screens get snapshots until it's back",
+            self.entity_id,
+            self._frames,
+            code,
+            f": {message[-300:]}" if message else ", no message",
+        )
 
     async def _drain(self, stderr: asyncio.StreamReader) -> None:
         """Keep reading ffmpeg's messages (a full pipe would stall it); remember the last few."""
@@ -264,6 +305,7 @@ class LiveFeeds:
         self.hass = hass
         self._feeds: dict[str, LiveFeed] = {}
         self._no_video: dict[str, float] = {}  # camera → when to try its video again
+        self._failures: dict[str, int] = {}  # failed starts in a row
 
     async def get(self, entity_id: str, warm: float = 0) -> LiveFeed | None:
         """The camera's running feed (started if needed), or None if it has no usable video."""
@@ -290,7 +332,7 @@ class LiveFeeds:
         if feed is not None and feed.running:
             feed.keep(warm)
             return feed
-        feed = LiveFeed(self.hass, entity_id, source, self.gave_nothing)
+        feed = LiveFeed(self.hass, entity_id, source, self.gave_nothing, self.working)
         feed.keep(max(warm, LIVE_WARM))
         self._feeds[entity_id] = feed
         feed.start()
@@ -303,8 +345,16 @@ class LiveFeeds:
         )
 
     def gave_nothing(self, entity_id: str) -> None:
-        """The feed failed before its first picture: use snapshots for a while."""
-        self._no_video[entity_id] = time.monotonic() + LIVE_RETRY_AFTER
+        """The feed failed before its first picture: snapshots for a while, longer each time."""
+        failures = self._failures.get(entity_id, 0)
+        self._failures[entity_id] = failures + 1
+        wait = min(LIVE_RETRY_AFTER, LIVE_RETRY_FIRST * 2**failures)
+        self._no_video[entity_id] = time.monotonic() + wait
+
+    def working(self, entity_id: str) -> None:
+        """The camera's video gave a picture: a later failure is retried quickly again."""
+        self._failures.pop(entity_id, None)
+        self._no_video.pop(entity_id, None)
 
     async def stop_all(self) -> None:
         feeds = list(self._feeds.values())
