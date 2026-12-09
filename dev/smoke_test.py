@@ -158,7 +158,7 @@ async def main() -> None:
         sse = Sse(s, key)
         check(await sse.open() == 200, "Event connection opens with the key")
         hello = await sse.next()
-        check(hello.get("type") == "hello" and hello.get("camera") is None, "Screen is greeted (no on-request camera yet)")
+        check(hello.get("type") == "hello" and hello.get("cameras") == [], "Screen is greeted (no on-request cameras yet)")
         await asyncio.sleep(0.3)
         sensor = "binary_sensor.living_room_tv_connected"
         check(await state(sensor) == "on", "'Connected' sensor turns on")
@@ -201,11 +201,11 @@ async def main() -> None:
         await call("close_popup", {})
         check((await sse.next()).get("type") == "close", "Close action reaches the screen")
 
-        # 8. On-request camera (remote button): set it in the screen's options.
+        # 8. On-request cameras (remote button; Left/Right flips): set them in the screen's options.
         entry = next(e for e in await entries() if e["title"] == "Living-room TV")
         f = await flow("options/flow", {"handler": entry["entry_id"]})
         check(f.get("step_id") == "init", "Screen has a settings page")
-        f = await flow(f"options/flow/{f['flow_id']}", {"camera": "camera.garden", "seconds": 20})
+        f = await flow(f"options/flow/{f['flow_id']}", {"cameras": ["camera.garden", "camera.front_door"], "seconds": 20})
         check(f.get("type") == "create_entry", "Settings saved")
         bye = await sse.next()
         check(bye.get("type") in ("bye", "<closed>"), "Screen is told to reconnect after a settings change")
@@ -214,9 +214,12 @@ async def main() -> None:
         sse = Sse(s, key)
         await sse.open()
         hello = await sse.next()
-        check(hello.get("camera") == "camera.garden" and hello.get("seconds") == 20, "Reconnected screen gets its new settings")
-        async with s.get(f"{BASE}/api/lookout/camera/camera.garden", headers=K) as r:
-            check(r.status == 200, "Screen may now show the garden camera on request")
+        check(hello.get("cameras") == [{"id": "camera.garden", "name": "Garden"},
+                                       {"id": "camera.front_door", "name": "Front door"}]
+              and hello.get("seconds") == 20, "Reconnected screen gets its cameras, in order, with names")
+        for cam in ("camera.garden", "camera.front_door"):
+            async with s.get(f"{BASE}/api/lookout/camera/{cam}", headers=K) as r:
+                check(r.status == 200, f"Screen may now show {cam} on request")
 
         # 9. Re-pairing the same screen gives a new key; the old one stops working.
         st, j2 = await join(screen_id)

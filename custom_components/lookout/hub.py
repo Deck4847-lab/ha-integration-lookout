@@ -18,7 +18,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_send
 
 from .const import (
     AUTH_WINDOW,
-    CONF_CAMERA,
+    CONF_CAMERAS,
     CONF_KEY_HASH,
     CONF_SCREEN_ID,
     CONF_SECONDS,
@@ -73,7 +73,7 @@ class Screen:
     entry_id: str
     name: str
     key_hash: str
-    camera: str | None
+    cameras: list[str]  # on request (remote button, tile), in order; Left/Right flips
     seconds: int
     queues: set[asyncio.Queue[dict[str, Any] | None]] = field(default_factory=set)
     # Cameras sent to this screen in a popup, and until when it may fetch them.
@@ -84,8 +84,8 @@ class Screen:
         return bool(self.queues)
 
     def may_view(self, camera: str) -> bool:
-        """Only the screen's own on-request camera, or one it was sent recently."""
-        if self.camera and camera == self.camera:
+        """Only the screen's own on-request cameras, or one it was sent recently."""
+        if camera in self.cameras:
             return True
         until = self.sent.get(camera)
         return until is not None and until > time.monotonic()
@@ -206,7 +206,7 @@ class LookoutHub:
             entry_id=entry.entry_id,
             name=entry.title,
             key_hash=entry.data[CONF_KEY_HASH],
-            camera=entry.options.get(CONF_CAMERA) or None,
+            cameras=list(entry.options.get(CONF_CAMERAS) or []),
             seconds=int(entry.options.get(CONF_SECONDS, DEFAULT_SECONDS)),
         )
         self.screens[screen.screen_id] = screen

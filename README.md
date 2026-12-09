@@ -9,16 +9,16 @@ boxes running the [Streamline launcher](https://github.com/Deck4847-lab/streamli
 - **Instant:** each screen keeps one HTTPS connection open to Home Assistant, which pushes popups
   down it. Screens need no open port.
 - **Limited keys:** a screen's key can only receive popups and fetch the cameras it was sent (plus
-  the one camera you allow it to show on request). It can't read or control anything else.
-- **On request:** a screen can show its chosen camera whenever someone asks, e.g. with a remote
-  button.
+  the cameras you allow it to show on request). It can't read or control anything else.
+- **On request:** a screen can show its chosen cameras whenever someone asks, e.g. with a remote
+  button, and flip between them with Left and Right.
 
 ## Install
 
 Copy `custom_components/lookout` into your Home Assistant's `config/custom_components/`, restart
 Home Assistant, then **Settings → Devices & services → Add integration → Lookout**.
 
-Tested with Home Assistant 2026.12.
+Tested with Home Assistant 2026.11.2 and 2026.12.1.
 
 ## Pair a screen
 
@@ -28,7 +28,9 @@ you open it in a browser). The TV shows a code. In Home Assistant, the TV appear
 **Connected** sensor.
 
 Each screen's settings (the cog on its entry):
-- **Camera to show on request**: what a remote button or tile on the screen shows. Empty = off.
+- **Cameras to show on request**: what a remote button or tile on the screen shows. The first
+  opens first; Left and Right flip through the rest in this order. Empty = off. (For Reolink, pick
+  the *fluent* streams: they load faster and look fine in a popup.)
 - **Popup duration**: used when an action doesn't set one.
 
 Pairing the same screen again (e.g. after reinstalling the launcher) gives it a new key and keeps the
@@ -69,7 +71,7 @@ event streams send `X-Accel-Buffering: no`).
 |---|---|
 | `POST /join` `{"screen_id", "name", "model"}` | Starts pairing. Returns `request`, `secret`, `code`, `expires` (s). Rate-limited per address. |
 | `GET /join/{request}` + `X-Lookout-Join: <secret>` | `pending`, then once confirmed `{"status": "approved", "key"}` (collectable once); `404` if unknown or expired |
-| `GET /events` + `X-Lookout-Key` | Server-sent events, one JSON object per `data:` line: `hello` (`name`, `camera`, `seconds`), `popup` (`popup`, `camera`, `title`, `seconds`, `pause`), `close`, `bye` (reconnect). `: ping` comments every 20 s. |
+| `GET /events` + `X-Lookout-Key` | Server-sent events, one JSON object per `data:` line: `hello` (`name`, `cameras` = `[{id, name}]` in order, `seconds`), `popup` (`popup`, `camera`, `title`, `seconds`, `pause`), `close`, `bye` (reconnect). `: ping` comments every 20 s. |
 | `GET /camera/{entity_id}` + key | One picture |
 | `GET /camera/{entity_id}/stream` + key | Multipart JPEG, about 2 pictures a second, each part with `Content-Length` |
 

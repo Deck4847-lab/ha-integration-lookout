@@ -1,7 +1,7 @@
 """Lookout's web endpoints, used by screens.
 
 None of these take a Home Assistant login: a screen proves itself with its own Lookout key, which
-only lets it receive popups and fetch the cameras it was sent (or its own on-request camera). The
+only lets it receive popups and fetch the cameras it was sent (or its own on-request cameras). The
 pairing endpoints take nothing, but only create a card in Home Assistant that a person confirms.
 """
 
@@ -165,9 +165,14 @@ class EventsView(_ScreenView):
         await response.prepare(request)
         queue = hub.connect(screen)
         try:
+            hass = request.app[KEY_HASS]
+            cameras = []
+            for entity_id in screen.cameras:
+                state = hass.states.get(entity_id)
+                cameras.append({"id": entity_id, "name": state.name if state else entity_id})
             await _send(
                 response,
-                {"type": "hello", "name": screen.name, "camera": screen.camera, "seconds": screen.seconds},
+                {"type": "hello", "name": screen.name, "cameras": cameras, "seconds": screen.seconds},
             )
             while True:
                 try:

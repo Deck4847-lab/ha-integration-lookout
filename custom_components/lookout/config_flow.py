@@ -18,7 +18,7 @@ from homeassistant.core import callback
 from homeassistant.helpers import selector
 
 from .const import (
-    CONF_CAMERA,
+    CONF_CAMERAS,
     CONF_KEY_HASH,
     CONF_KIND,
     CONF_MODEL,
@@ -119,7 +119,7 @@ class LookoutConfigFlow(ConfigFlow, domain=DOMAIN):
 
 
 class ScreenOptionsFlow(OptionsFlowWithReload):
-    """Per screen: which camera it may show on request, and the usual popup length.
+    """Per screen: which cameras it may show on request, and the usual popup length.
 
     Saving reloads the screen; that ends its connection, and it reconnects with the new settings.
     """
@@ -131,9 +131,11 @@ class ScreenOptionsFlow(OptionsFlowWithReload):
         schema = vol.Schema(
             {
                 vol.Optional(
-                    CONF_CAMERA,
-                    description={"suggested_value": options.get(CONF_CAMERA)},
-                ): selector.EntitySelector(selector.EntitySelectorConfig(domain="camera")),
+                    CONF_CAMERAS,
+                    description={"suggested_value": options.get(CONF_CAMERAS, [])},
+                ): selector.EntitySelector(
+                    selector.EntitySelectorConfig(domain="camera", multiple=True)
+                ),
                 vol.Required(
                     CONF_SECONDS, default=options.get(CONF_SECONDS, DEFAULT_SECONDS)
                 ): selector.NumberSelector(

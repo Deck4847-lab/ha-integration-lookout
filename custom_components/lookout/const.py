@@ -18,7 +18,7 @@ CONF_MODEL: Final = "model"
 CONF_KEY_HASH: Final = "key_hash"
 
 # Screen options
-CONF_CAMERA: Final = "camera"  # camera the screen may show on request (remote button, tile)
+CONF_CAMERAS: Final = "cameras"  # cameras the screen may show on request, in flip-through order
 CONF_SECONDS: Final = "seconds"  # popup duration when an action doesn't say
 DEFAULT_SECONDS: Final = 30
 

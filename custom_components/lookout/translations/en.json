@@ -23,11 +23,11 @@
       "init": {
         "title": "Screen settings",
         "data": {
-          "camera": "Camera to show on request",
+          "cameras": "Cameras to show on request",
           "seconds": "Popup duration"
         },
         "data_description": {
-          "camera": "What the screen shows when someone asks for it, e.g. with a remote button. Leave empty to turn that off.",
+          "cameras": "What the screen shows when someone asks for it (a remote button or tile). The first opens first; Left and Right flip through the rest in this order. Leave empty to turn it off.",
           "seconds": "Used when the action doesn't set a duration."
         }
       }
