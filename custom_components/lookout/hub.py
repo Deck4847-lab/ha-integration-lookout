@@ -32,6 +32,7 @@ from .const import (
     SIGNAL_CONNECTED,
     VIEW_MARGIN,
 )
+from .live import LiveFeeds
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -102,6 +103,7 @@ class LookoutHub:
         self._failures: dict[str, list[float]] = {}
         self._warned: dict[str, float] = {}
         self._popup_seq = 0
+        self.live = LiveFeeds(hass)
 
     # ------------------------------------------------------------------ rate limits
 
@@ -223,6 +225,7 @@ class LookoutHub:
         """Home Assistant is stopping: end every open connection."""
         for screen in self.screens.values():
             self._end_streams(screen)
+        self.hass.async_create_task(self.live.stop_all())
 
     @staticmethod
     def _end_streams(screen: Screen) -> None:
@@ -272,6 +275,8 @@ class LookoutHub:
     ) -> None:
         seconds = seconds or screen.seconds
         screen.sent[camera] = time.monotonic() + seconds + FULL_SCREEN_MAX + VIEW_MARGIN
+        if screen.connected:
+            self.live.warm(camera)
         self._popup_seq += 1
         self._push(
             screen,

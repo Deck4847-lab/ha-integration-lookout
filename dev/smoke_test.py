@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import sys
 import time
 import uuid
@@ -49,6 +50,19 @@ async def login(s: aiohttp.ClientSession) -> str:
         data={"grant_type": "authorization_code", "code": code, "client_id": CLIENT_ID},
     ) as r:
         return (await r.json())["access_token"]
+
+
+def ffmpeg_viewers() -> int:
+    """Lookout's ffmpeg processes reading the fake Front door camera's video."""
+    n = 0
+    for pid in filter(str.isdigit, os.listdir("/proc")):
+        try:
+            with open(f"/proc/{pid}/cmdline", "rb") as f:
+                cmd = f.read()
+        except OSError:
+            continue
+        n += b"8554/live.ts" in cmd and b"mpjpeg" in cmd
+    return n
 
 
 class Sse:
@@ -174,20 +188,37 @@ async def main() -> None:
         check(resp.get("service_response", resp).get("shown_on") == ["Living-room TV"], "Action reports where it was shown")
 
         K = {"X-Lookout-Key": key}
+
+        async def frames(cam: str, count: int, timeout: float = 15) -> tuple[float, float]:
+            """Reads `count` pictures of a camera's stream: (seconds to the first, pictures a second after)."""
+            async with s.get(f"{BASE}/api/lookout/camera/{cam}/stream", headers=K) as r:
+                t0 = time.monotonic()
+                first, t1, n = -1.0, t0, 0
+                while n < count:
+                    line = await asyncio.wait_for(r.content.readline(), timeout)
+                    if line.lower().startswith(b"content-length:"):
+                        size = int(line.split(b":")[1])
+                        await r.content.readline()
+                        data = await r.content.readexactly(size)
+                        if data[:2] == b"\xff\xd8":
+                            n += 1
+                            if n == 1:
+                                first = t1 = time.monotonic()
+                fps = (n - 1) / max(0.001, time.monotonic() - t1)
+                return first - t0, fps
+
         async with s.get(f"{BASE}/api/lookout/camera/camera.front_door", headers=K) as r:
             body = await r.read()
             check(r.status == 200 and body[:2] == b"\xff\xd8", f"Screen fetches the camera picture ({len(body)} bytes JPEG)")
-        async with s.get(f"{BASE}/api/lookout/camera/camera.front_door/stream", headers=K) as r:
-            frames, t1 = 0, time.monotonic()
-            while frames < 4:
-                line = await r.content.readline()
-                if line.lower().startswith(b"content-length:"):
-                    n = int(line.split(b":")[1])
-                    await r.content.readline()
-                    data = await r.content.readexactly(n)
-                    frames += data[:2] == b"\xff\xd8"
-            fps = frames / (time.monotonic() - t1)
-            check(frames == 4, f"Refreshing stream works (~{fps:.1f} pictures a second)")
+        # The popup already started the camera's live feed, so the stream should start at once.
+        first, fps = await frames("camera.front_door", 45)
+        check(first < 2 and fps >= 11, f"Live stream: first picture after {first:.2f} s, then {fps:.1f} a second (camera sends 15)")
+        viewers = [asyncio.create_task(frames("camera.front_door", 30)) for _ in range(2)]
+        await asyncio.sleep(1.2)
+        running = ffmpeg_viewers()
+        both = await asyncio.gather(*viewers)
+        check(running == 1 and all(f >= 11 for _, f in both),
+              f"Two screens on one camera share one feed ({running} ffmpeg; {both[0][1]:.1f} and {both[1][1]:.1f} a second)")
 
         # 6. Things a screen must not be able to do.
         async with s.get(f"{BASE}/api/lookout/camera/camera.garden", headers=K) as r:
@@ -220,6 +251,17 @@ async def main() -> None:
         for cam in ("camera.garden", "camera.front_door"):
             async with s.get(f"{BASE}/api/lookout/camera/{cam}", headers=K) as r:
                 check(r.status == 200, f"Screen may now show {cam} on request")
+        first, fps = await frames("camera.garden", 5)
+        check(1.5 <= fps <= 2.5, f"A camera without video gets snapshots instead ({fps:.1f} a second)")
+        await call("show_camera", {"camera": "camera.broken_video"})
+        await sse.next()
+        first, fps = await frames("camera.broken_video", 3, timeout=20)
+        check(first < 8, f"Video that won't start falls back to snapshots (first picture after {first:.1f} s)")
+        await asyncio.sleep(1)
+        with open("dev/config/home-assistant.log", encoding="utf-8") as f:
+            log = f.read()
+        check("camera.broken_video gave no pictures" in log and "not-a-real-secret" not in log,
+              "The failure is logged without the camera's login")
 
         # 9. Re-pairing the same screen gives a new key; the old one stops working.
         st, j2 = await join(screen_id)
@@ -255,6 +297,12 @@ async def main() -> None:
             st, _ = await join(uuid.uuid4().hex)
             codes.append(st)
         check(codes[-1] == 429, f"Pairing requests are rate-limited (statuses {codes})")
+
+    for _ in range(30):  # the last viewer left a while ago; feeds linger 10 s
+        if ffmpeg_viewers() == 0:
+            break
+        await asyncio.sleep(0.5)
+    check(ffmpeg_viewers() == 0, "Live feeds stop once nobody watches")
 
     failed = [w for ok, w in results if not ok]
     print(f"\n{len(results) - len(failed)}/{len(results)} passed")

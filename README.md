@@ -59,6 +59,24 @@ Each screen's settings (the cog on its entry):
 Pairing the same screen again (e.g. after reinstalling the launcher) gives it a new key and keeps the
 same device. Deleting the screen's entry cuts it off at once.
 
+### Live pictures
+
+A popup shows a still first, then moving pictures:
+
+- **Cameras with a video stream** (Reolink and most IP cameras): Home Assistant's own ffmpeg reads
+  the video and passes every frame on as a JPEG, at the camera's frame rate (up to 25 a second,
+  scaled down to 1280 pixels wide at most). The popup starts the camera's video straight away, so
+  it's usually running by the time the screen asks. Screens showing the same camera share one
+  connection to it, and it stops 10 s after the last one closes. The stream address (and the
+  camera's login in it) never leaves Home Assistant.
+- **Cameras without one**, or when the video won't start: a fresh snapshot twice a second, as
+  Home Assistant's own camera preview does. A camera whose video failed uses snapshots for
+  5 minutes before trying again; the log says why (with logins removed).
+
+For a smoother picture, raise the frame rate of the camera's sub-stream (for Reolink, the
+*fluent* stream) in the camera's own settings. Each frame is decoded and re-encoded while a popup is
+open: light work for a small sub-stream, heavier for a camera's full-resolution stream.
+
 ## Actions
 
 ### `lookout.show_camera`
@@ -114,15 +132,16 @@ event streams send `X-Accel-Buffering: no`).
 | `GET /join/{request}` + `X-Lookout-Join: <secret>` | `pending`, then once confirmed `{"status": "approved", "key"}` (collectable once); `404` if unknown or expired |
 | `GET /events` + `X-Lookout-Key` | Server-sent events, one JSON object per `data:` line: `hello` (`name`, `cameras` = `[{id, name}]` in order, `seconds`), `popup` (`popup`, `camera`, `title`, `seconds`, `pause`), `close`, `bye` (reconnect). `: ping` comments every 20 s. |
 | `GET /camera/{entity_id}` + key | One picture |
-| `GET /camera/{entity_id}/stream` + key | Multipart JPEG, about 2 pictures a second, each part with `Content-Length` |
+| `GET /camera/{entity_id}/stream` + key | Multipart JPEG, each part with `Content-Length`: live video frames, or snapshots about twice a second (see Live pictures) |
 
 `401` = the key is unknown (screen removed or re-paired: pair again). `403` = not a camera this
 screen was sent. `429` = too many wrong keys or pairing requests from that address; wait.
 
 ## Development
 
-`dev/run.sh` starts a throwaway Home Assistant on `http://127.0.0.1:8124` with Lookout and two fake
-cameras (state in `dev/config/`, wiped each start). `dev/smoke_test.py` then plays a TV against it:
+`dev/run.sh` starts a throwaway Home Assistant on `http://127.0.0.1:8124` with Lookout and three fake
+cameras (state in `dev/config/`, wiped each start): one with live video (a 15 fps test pattern from
+ffmpeg, which must be installed), one with stills only, one whose video never starts. `dev/smoke_test.py` then plays a TV against it:
 pairing, popups, pictures, settings, re-pairing, removal and the limits. `dev/blueprint_test.py`
 drives the doorbell blueprint with a fake doorbell (short times: about 2 minutes).
 

@@ -30,6 +30,9 @@ from .const import (
     HEADER_KEY,
     HEARTBEAT,
     JOIN_TTL,
+    LIVE_FIRST_FRAME,
+    LIVE_IDLE,
+    LIVE_LINGER,
     STREAM_MAX,
     URL_CAMERA,
     URL_CAMERA_STREAM,
@@ -38,6 +41,7 @@ from .const import (
     URL_JOIN_STATUS,
 )
 from .hub import LookoutHub, Screen
+from .live import LiveFeed
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -226,7 +230,11 @@ class CameraView(_ScreenView):
 
 
 class CameraStreamView(_ScreenView):
-    """A refreshing picture (multipart JPEG, each part with a Content-Length)."""
+    """Moving pictures (multipart JPEG, each part with a Content-Length).
+
+    Live video when the camera has a video stream (see live.py); otherwise, or if that fails,
+    a fresh snapshot every FRAME_INTERVAL. Screens can't tell the two apart.
+    """
 
     url = URL_CAMERA_STREAM
     name = "api:lookout:camera_stream"
@@ -248,28 +256,59 @@ class CameraStreamView(_ScreenView):
         )
         await response.prepare(request)
         end = time.monotonic() + STREAM_MAX
-        try:
+
+        def allowed() -> bool:
             # Stops when the screen disconnects, is removed, or may no longer view the camera.
-            while (
+            return (
                 time.monotonic() < end
                 and hub.screens.get(screen.screen_id) is screen
                 and screen.may_view(entity_id)
-            ):
-                started = time.monotonic()
-                try:
-                    image = await camera.async_get_image(hass, entity_id)
-                except HomeAssistantError:
-                    await asyncio.sleep(1)
+            )
+
+        async def snapshot() -> None:
+            started = time.monotonic()
+            try:
+                image = await camera.async_get_image(hass, entity_id)
+            except HomeAssistantError:
+                await asyncio.sleep(1)
+                return
+            await _write_part(response, image.content_type, image.content)
+            await asyncio.sleep(max(0.0, FRAME_INTERVAL - (time.monotonic() - started)))
+
+        feed: LiveFeed | None = await hub.live.get(entity_id)
+        try:
+            while allowed():
+                if feed is None:
+                    await snapshot()
                     continue
-                head = (
-                    f"--frame\r\nContent-Type: {image.content_type}\r\n"
-                    f"Content-Length: {len(image.content)}\r\n\r\n"
-                ).encode()
-                await response.write(head + image.content + b"\r\n")
-                await asyncio.sleep(max(0.0, FRAME_INTERVAL - (time.monotonic() - started)))
+                feed.viewers += 1
+                try:
+                    last = 0
+                    while allowed():
+                        got = await feed.next_frame(last, LIVE_FIRST_FRAME if not last else LIVE_IDLE)
+                        if got is not None:
+                            last, jpeg = got
+                            await _write_part(response, "image/jpeg", jpeg)
+                        elif feed.running and not feed.failed:
+                            await snapshot()  # video is slow to start: a still meanwhile
+                        else:
+                            break
+                finally:
+                    feed.viewers -= 1
+                    feed.keep(LIVE_LINGER)
+                # The feed ended: start it again if it had been working, else snapshots.
+                feed = await hub.live.get(entity_id) if feed.gave_pictures else None
         except ConnectionResetError:
             pass
         return response
+
+
+async def _write_part(response: web.StreamResponse, content_type: str, body: bytes) -> None:
+    head = (
+        f"--frame\r\nContent-Type: {content_type}\r\n"
+        f"Content-Length: {len(body)}\r\n\r\n"
+    ).encode()
+    await response.write(head + body + b"\r\n")
 
 
 VIEWS = (JoinView, JoinStatusView, EventsView, CameraView, CameraStreamView)

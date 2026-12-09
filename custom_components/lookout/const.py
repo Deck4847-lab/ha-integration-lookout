@@ -53,7 +53,17 @@ AUTH_WINDOW: Final = 600
 
 # Connections and pictures
 HEARTBEAT: Final = 20  # seconds between keep-alive comments on the event stream
-FRAME_INTERVAL: Final = 0.5  # camera stream: at most 2 pictures a second (like HA's own proxy)
+FRAME_INTERVAL: Final = 0.5  # snapshot stream: at most 2 pictures a second (like HA's own proxy)
+
+# Live feeds (cameras with a video stream, turned into pictures by Home Assistant's ffmpeg)
+LIVE_MAX_FPS: Final = 25  # never more pictures a second than this, whatever the camera sends
+LIVE_MAX_WIDTH: Final = 1280  # pictures wider than this are scaled down
+LIVE_QUALITY: Final = 5  # ffmpeg JPEG quality, 2 (best) to 31
+LIVE_WARM: Final = 20  # a popup starts the camera's feed and keeps it this long for the screens
+LIVE_LINGER: Final = 10  # after the last screen stops watching (quick flips back stay live)
+LIVE_FIRST_FRAME: Final = 6  # a screen gets a snapshot if no live picture came by then
+LIVE_IDLE: Final = 10  # no picture for this long: the feed has stopped
+LIVE_RETRY_AFTER: Final = 300  # a camera whose video gave nothing uses snapshots this long
 STREAM_MAX: Final = 600  # a single camera stream never runs longer than this
 FULL_SCREEN_MAX: Final = 300  # the screen may keep a popup full screen this long
 VIEW_MARGIN: Final = 60  # extra time a screen may keep fetching a camera it was sent
