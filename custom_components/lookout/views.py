@@ -74,6 +74,13 @@ class _ScreenView(HomeAssistantView):
         key = request.headers.get(HEADER_KEY, "")
         screen = hub.authenticate(key) if key else None
         if screen is None:
+            if not request.app[KEY_HASS].is_running:
+                # Screens reconnect as Home Assistant restarts, maybe before their entry has loaded.
+                return web.json_response(
+                    {"message": "Home Assistant is starting"},
+                    status=HTTPStatus.SERVICE_UNAVAILABLE,
+                    headers={"Retry-After": "10"},
+                )
             hub.auth_failed(remote, what)
             return self.json_message("Unknown screen; pair it again", HTTPStatus.UNAUTHORIZED)
         return screen
