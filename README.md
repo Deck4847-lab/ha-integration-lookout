@@ -1,8 +1,23 @@
 # Lookout
 
-A Home Assistant custom integration that shows camera popups on TVs: the doorbell camera appears in
-a corner of the screen, over whatever is on, when Home Assistant says so. Screens are Android TVs and
-boxes running the [Streamline launcher](https://github.com/Deck4847-lab/streamline-launcher-tv).
+> [!WARNING]
+> **This is a personal project, made for one home. It is not a general-purpose integration.**
+>
+> - **It does nothing on its own.** The TV side is my own Android TV launcher (Streamline), which
+>   is private and not published. No app you can install speaks Lookout's protocol, so on your
+>   devices it will show nothing.
+> - **It has only ever been used on my setup:** one Android TV, one Android TV box, my own
+>   cameras, and Home Assistant 2026.11–2026.12. Nothing else has been tried.
+> - **There is no support.** Issues and requests may go unanswered. It may change or break at any
+>   time without notice, and old versions won't be fixed.
+>
+> The code is public so I can install it with HACS, and you're welcome to read it or borrow ideas
+> under the GPL. If you want camera popups on your own TV, look for a maintained integration
+> instead.
+
+A Home Assistant custom integration that shows camera popups on my TVs: the doorbell camera appears
+in a corner of the screen, over whatever is on, when Home Assistant says so. The screens run my own
+launcher, Streamline (not published).
 
 - **Pairing like Bluetooth:** the screen shows a code and appears in Home Assistant under
   **Discovered**; you confirm the code. No passwords or tokens are typed on the TV.
@@ -14,6 +29,8 @@ boxes running the [Streamline launcher](https://github.com/Deck4847-lab/streamli
   button, and flip between them with Left and Right.
 
 ## Install
+
+For my own Home Assistant. (Read the warning at the top first.)
 
 **With HACS:** HACS → ⋮ → **Custom repositories** → add
 `https://github.com/Deck4847-lab/ha-integration-lookout`, type **Integration**. Download Lookout,
